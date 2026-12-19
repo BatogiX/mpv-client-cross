@@ -9,11 +9,13 @@ fn main() {
 
     #[cfg(feature = "bindgen")]
     {
+        let target = env::var("TARGET").expect("TARGET not set");
+
         let bindings = bindgen::Builder::default()
             .header("include/client.h")
             .no_copy("mpv_handle")
-            .clang_arg("-target")
-            .clang_arg("x86_64-unknown-linux-gnu")
+            .ctypes_prefix("::core::ffi")
+            .clang_arg(format!("--target={target}"))
             .generate()
             .expect("Unable to generate bindings");
 

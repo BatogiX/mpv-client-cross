@@ -2,7 +2,7 @@ use core::fmt;
 use mpv_client_sys::{mpv_byte_array, mpv_node, mpv_node__bindgen_ty_1, mpv_node_list};
 use std::{
     collections::HashMap,
-    ffi::{CStr, CString, c_void},
+    ffi::{CStr, CString, c_char, c_void},
     fmt::Display,
     hash::{BuildHasher, RandomState},
     ops::Deref,
@@ -460,7 +460,7 @@ impl MpvNodeListOwned {
             }));
         }
 
-        let (keys, values): (Vec<*mut i8>, Vec<MpvNodeOwned>) = node_map
+        let (keys, values): (Vec<*mut c_char>, Vec<MpvNodeOwned>) = node_map
             .into_iter()
             .take(len)
             .map(|(key, node)| {
@@ -491,7 +491,7 @@ impl Drop for MpvNodeListOwned {
         let len = usize::try_from(list.num).unwrap_or(0);
 
         if !list.keys.is_null() {
-            let keys_ptr = ptr::slice_from_raw_parts_mut(list.keys.cast::<*mut i8>(), len);
+            let keys_ptr = ptr::slice_from_raw_parts_mut(list.keys.cast::<*mut c_char>(), len);
             let keys = unsafe { Box::from_raw(keys_ptr) };
             for &key in &keys {
                 if !key.is_null() {

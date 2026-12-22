@@ -1,5 +1,5 @@
 use crate::Handle;
-use log::{Level, Log, Metadata, Record, SetLoggerError};
+use log::{Level, LevelFilter, Log, Metadata, Record, SetLoggerError};
 use std::{
     fs::File,
     io::Write as _,
@@ -41,8 +41,8 @@ impl Log for MpvLogger {
                 Level::Error => "e",
                 Level::Warn => "w",
                 Level::Info => "i",
-                Level::Debug => "d",
-                Level::Trace => "v",
+                Level::Debug => "v",
+                Level::Trace => "d",
             };
 
             let elapsed = log_file
@@ -105,6 +105,29 @@ pub fn init(mp: &Handle) -> Result<(), SetLoggerError> {
 
     let logger = Box::new(MpvLogger { module, log_file });
     log::set_boxed_logger(logger)?;
-    log::set_max_level(log::LevelFilter::Info);
+    update_level(mp);
     Ok(())
+}
+
+fn level_from_msg_level(msg_level: &str, module: &str) -> LevelFilter {
+    msg_level
+        .split(',')
+        .filter_map(|item| item.split_once('='))
+        .filter(|(name, _)| *name == "all" || *name == module)
+        .filter_map(|(_, level)| match level {
+            "no" => Some(LevelFilter::Off),
+            "fatal" | "error" => Some(LevelFilter::Error),
+            "warn" => Some(LevelFilter::Warn),
+            "info" | "status" => Some(LevelFilter::Info),
+            "v" => Some(LevelFilter::Debug),
+            "debug" | "trace" => Some(LevelFilter::Trace),
+            _ => None,
+        })
+        .next_back()
+        .unwrap_or(LevelFilter::Info)
+}
+
+pub fn update_level(mp: &Handle) {
+    let msg_level: String = mp.get_property("msg-level").unwrap_or_default();
+    log::set_max_level(level_from_msg_level(&msg_level, mp.name()));
 }

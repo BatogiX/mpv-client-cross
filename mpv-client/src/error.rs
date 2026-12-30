@@ -61,6 +61,7 @@ impl From<mpv_error> for Error {
     fn from(code: mpv_error) -> Self {
         match code {
             mpv_error_MPV_ERROR_SUCCESS => Self::MpvKnown(MpvError::Success),
+            mpv_error_MPV_ERROR_EVENT_QUEUE_FULL => Self::MpvKnown(MpvError::EventQueueFull),
             mpv_error_MPV_ERROR_NOMEM => Self::MpvKnown(MpvError::Nomem),
             mpv_error_MPV_ERROR_UNINITIALIZED => Self::MpvKnown(MpvError::Uninitialized),
             mpv_error_MPV_ERROR_INVALID_PARAMETER => Self::MpvKnown(MpvError::InvalidParameter),

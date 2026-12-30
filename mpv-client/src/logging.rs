@@ -4,7 +4,7 @@ use std::{
     fs::File,
     io::Write as _,
     sync::Mutex,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant},
 };
 
 pub struct MpvLogger {
@@ -14,7 +14,8 @@ pub struct MpvLogger {
 
 struct LogFile {
     file: Mutex<File>,
-    start_time: SystemTime,
+    opened_at: Instant,
+    mpv_time_at_open: Duration,
 }
 
 impl Log for MpvLogger {
@@ -45,11 +46,7 @@ impl Log for MpvLogger {
                 Level::Trace => "d",
             };
 
-            let elapsed = log_file
-                .start_time
-                .elapsed()
-                .expect("start_time is valid")
-                .as_secs_f64();
+            let elapsed = (log_file.mpv_time_at_open + log_file.opened_at.elapsed()).as_secs_f64();
 
             let log_message = format!("[{elapsed:>8.3}][{level_str}]{log_message}");
 
@@ -78,8 +75,6 @@ pub fn init(mp: &Handle) -> Result<(), SetLoggerError> {
     };
 
     let log_file = path_log_file.map(|mut path_log_file| {
-        let now = SystemTime::now();
-
         let internal_now =
             Duration::from_micros(u64::try_from(mp.get_time_us()).expect("mpv internal time is negative or invalid"));
 
@@ -99,8 +94,11 @@ pub fn init(mp: &Handle) -> Result<(), SetLoggerError> {
         }
 
         let file = Mutex::new(File::create(&path_log_file).expect("failed to create log file"));
-        let start_time = now - internal_now;
-        LogFile { file, start_time }
+        LogFile {
+            file,
+            opened_at: Instant::now(),
+            mpv_time_at_open: internal_now,
+        }
     });
 
     let logger = Box::new(MpvLogger { module, log_file });

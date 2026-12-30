@@ -5,7 +5,6 @@ use std::{
     ffi::{CStr, CString, c_char, c_void},
     fmt::Display,
     hash::{BuildHasher, RandomState},
-    ops::Deref,
     ptr, slice,
 };
 
@@ -105,36 +104,55 @@ impl<'a, S: BuildHasher + Default> From<MpvNodeRef<'a>> for Node<S> {
     }
 }
 
-/// Created by libmpv.
-/// Cleaned by libmpv.
+/// Borrowed view of an [`mpv_node`].
+///
+/// Does not own the node or its contents and never frees anything.
+/// Creating one is `unsafe`; reading it afterwards is safe.
 #[repr(transparent)]
 #[derive(Clone, Copy)]
-pub struct MpvNodeRef<'a>(pub &'a mpv_node);
+pub struct MpvNodeRef<'a>(&'a mpv_node);
 
-impl MpvNodeRef<'_> {
-    pub const fn from_ptr(ptr: *const c_void) -> Option<Self> {
-        if ptr.is_null() {
-            None
-        } else {
-            Some(Self(unsafe { &*ptr.cast::<mpv_node>() }))
+impl<'a> MpvNodeRef<'a> {
+    /// # Safety
+    /// The union field selected by `node.format`, and everything reachable
+    /// from it, must be valid for `'a`.
+    pub const unsafe fn new(node: &'a mpv_node) -> Self {
+        Self(node)
+    }
+
+    /// Returns `None` if `ptr` is null.
+    ///
+    /// # Safety
+    /// A non-null `ptr` must point to an `mpv_node` that meets the requirements
+    /// of [`new`](Self::new) and stays unchanged for `'a`.
+    pub const unsafe fn from_ptr(ptr: *const c_void) -> Option<Self> {
+        // SAFETY: guaranteed by the caller.
+        match unsafe { ptr.cast::<mpv_node>().as_ref() } {
+            Some(node) => Some(Self(node)),
+            None => None,
         }
     }
 
+    #[must_use]
+    pub const fn format(self) -> Format {
+        Format::from_u32(self.0.format)
+    }
+
     pub fn to_node<S: BuildHasher + Default>(self) -> Node<S> {
-        match Format::from_u32(self.format) {
+        match self.format() {
             Format::String => {
-                let string = unsafe { self.u.string };
+                let string = unsafe { self.0.u.string };
                 if string.is_null() {
                     Node::None
                 } else {
                     Node::String(unsafe { CStr::from_ptr(string) }.to_string_lossy().into_owned())
                 }
             }
-            Format::Int => Node::Int(unsafe { self.u.int64 }),
-            Format::Double => Node::Double(unsafe { self.u.double_ }),
-            Format::Bool => Node::Bool(unsafe { self.u.flag } != 0),
+            Format::Int => Node::Int(unsafe { self.0.u.int64 }),
+            Format::Double => Node::Double(unsafe { self.0.u.double_ }),
+            Format::Bool => Node::Bool(unsafe { self.0.u.flag } != 0),
             Format::Array => {
-                let list = unsafe { self.u.list };
+                let list = unsafe { self.0.u.list };
                 if list.is_null() {
                     return Node::Array(Vec::default());
                 }
@@ -152,12 +170,12 @@ impl MpvNodeRef<'_> {
                 Node::Array(values.iter().map(|raw_node| MpvNodeRef(raw_node).to_node()).collect())
             }
             Format::Map => {
-                let list = unsafe { self.u.list };
+                let list = unsafe { self.0.u.list };
                 if list.is_null() {
                     return Node::Map(HashMap::default());
                 }
 
-                let list = unsafe { &*self.u.list };
+                let list = unsafe { &*self.0.u.list };
                 let len: usize = list.num.try_into().expect("num fits in usize");
 
                 let values = list.values;
@@ -191,12 +209,12 @@ impl MpvNodeRef<'_> {
                 Node::Map(map)
             }
             Format::Bytes => {
-                let ba = unsafe { self.u.ba };
+                let ba = unsafe { self.0.u.ba };
                 if ba.is_null() {
                     return Node::Bytes(Vec::default());
                 }
 
-                let ba = unsafe { &*self.u.ba };
+                let ba = unsafe { &*self.0.u.ba };
                 let size = ba.size;
 
                 let data = ba.data;
@@ -211,91 +229,16 @@ impl MpvNodeRef<'_> {
             _ => Node::None,
         }
     }
-
-    pub fn to_node_array<S: BuildHasher + Default>(self) -> Vec<Node<S>> {
-        let list = unsafe { self.u.list };
-        if list.is_null() {
-            return Vec::default();
-        }
-
-        let list = unsafe { &*list };
-        let num = list.num;
-        let values = list.values;
-        if num <= 0 || values.is_null() {
-            return Vec::default();
-        }
-
-        let len = usize::try_from(num).unwrap_or(0);
-        let values = unsafe { slice::from_raw_parts(values, len) };
-
-        values.iter().map(|mpv_node| MpvNodeRef(mpv_node).to_node()).collect()
-    }
-
-    pub fn to_node_map<S: BuildHasher + Default>(self) -> HashMap<String, Node<S>, S> {
-        let list = unsafe { self.u.list };
-        if list.is_null() {
-            return HashMap::default();
-        }
-
-        let list = unsafe { &*list };
-        let num = list.num;
-        let keys = list.keys;
-        let values = list.values;
-        if num <= 0 || values.is_null() || keys.is_null() {
-            return HashMap::default();
-        }
-
-        let len = usize::try_from(num).unwrap_or(0);
-        let keys = unsafe { slice::from_raw_parts(keys, len) };
-        let values = unsafe { slice::from_raw_parts(values, len) };
-
-        let mut node_map = HashMap::with_capacity_and_hasher(len, S::default());
-        for (key, value) in keys.iter().zip(values) {
-            if key.is_null() {
-                return HashMap::default();
-            }
-
-            let key = unsafe { CStr::from_ptr(*key) }.to_string_lossy().into_owned();
-            let value = MpvNodeRef(value).to_node();
-            node_map.insert(key, value);
-        }
-
-        node_map
-    }
-
-    pub fn to_node_byte_array(self) -> Vec<u8> {
-        let ba = unsafe { self.u.ba };
-        if ba.is_null() {
-            return Vec::default();
-        }
-
-        let ba = unsafe { &*ba };
-        let data = ba.data;
-        if data.is_null() {
-            return Vec::default();
-        }
-
-        let size = ba.size;
-        let data = data.cast::<u8>();
-
-        unsafe { slice::from_raw_parts(data, size).to_vec() }
-    }
 }
 
-impl Deref for MpvNodeRef<'_> {
-    type Target = mpv_node;
-
-    fn deref(&self) -> &Self::Target {
-        self.0
-    }
-}
-
-/// Created by libmpv.
-/// Must be cleaned on drop via [`free_node_contents()`](Handle::free_node_contents()).
+/// An [`mpv_node`] whose contents are allocated by libmpv.
+///
+/// Used as an output argument (e.g. [`mpv_client_sys::mpv_get_property`], [`mpv_client_sys::mpv_command_ret`]).
+/// The contents are released with [`free_node_contents()`](Handle::free_node_contents()) on drop.
 #[repr(transparent)]
-pub struct MpvNodeCloned(mpv_node);
+pub struct NodeFromMpv(mpv_node);
 
-impl MpvNodeCloned {
+impl NodeFromMpv {
     pub const fn as_mut_ptr(&mut self) -> *mut mpv_node {
         &raw mut self.0
     }
@@ -305,7 +248,7 @@ impl MpvNodeCloned {
     }
 }
 
-impl Default for MpvNodeCloned {
+impl Default for NodeFromMpv {
     fn default() -> Self {
         Self(mpv_node {
             format: Format::None.as_u32(),
@@ -314,23 +257,27 @@ impl Default for MpvNodeCloned {
     }
 }
 
-impl Drop for MpvNodeCloned {
+impl Drop for NodeFromMpv {
     fn drop(&mut self) {
         Handle::free_node_contents(&raw mut self.0);
     }
 }
 
-/// Created manually
-/// Must be cleaned on drop manually.
+/// An [`mpv_node`] whose contents are allocated by Rust.
+///
+/// Used as an input argument only: libmpv must not modify it,
+/// because the contents are released by Rust's allocator on drop.
 #[repr(transparent)]
-pub struct MpvNodeOwned(mpv_node);
+pub struct NodeForMpv(mpv_node);
 
-impl MpvNodeOwned {
+impl NodeForMpv {
     pub const fn as_mut_ptr(&mut self) -> *mut mpv_node {
         &raw mut self.0
     }
 
-    pub fn from_node<S: BuildHasher + Default>(node: Node<S>) -> Self {
+    /// # Errors
+    /// If a string or a map key contains an interior NUL byte.
+    pub fn from_node<S: BuildHasher + Default>(node: Node<S>) -> crate::Result<Self> {
         let mut mpv_node = mpv_node {
             format: 0,
             u: mpv_node__bindgen_ty_1 { int64: 0 },
@@ -342,7 +289,7 @@ impl MpvNodeOwned {
             }
             Node::String(string) => {
                 mpv_node.format = Format::String.as_u32();
-                mpv_node.u.string = CString::new(string).expect("CString::new failed").into_raw();
+                mpv_node.u.string = CString::new(string)?.into_raw();
             }
             Node::Int(int64) => {
                 mpv_node.format = Format::Int.as_u32();
@@ -358,11 +305,11 @@ impl MpvNodeOwned {
             }
             Node::Array(node_array) => {
                 mpv_node.format = Format::Array.as_u32();
-                mpv_node.u.list = MpvNodeListOwned::from_array(node_array);
+                mpv_node.u.list = MpvNodeListOwned::from_array(node_array)?;
             }
             Node::Map(node_map) => {
                 mpv_node.format = Format::Map.as_u32();
-                mpv_node.u.list = MpvNodeListOwned::from_map(node_map);
+                mpv_node.u.list = MpvNodeListOwned::from_map(node_map)?;
             }
             Node::Bytes(byte_array) => {
                 mpv_node.format = Format::Bytes.as_u32();
@@ -370,11 +317,11 @@ impl MpvNodeOwned {
             }
         }
 
-        Self(mpv_node)
+        Ok(Self(mpv_node))
     }
 }
 
-impl Default for MpvNodeOwned {
+impl Default for NodeForMpv {
     fn default() -> Self {
         Self(mpv_node {
             format: Format::None.as_u32(),
@@ -383,13 +330,15 @@ impl Default for MpvNodeOwned {
     }
 }
 
-impl<S: BuildHasher + Default> From<Node<S>> for MpvNodeOwned {
-    fn from(node: Node<S>) -> Self {
+impl<S: BuildHasher + Default> TryFrom<Node<S>> for NodeForMpv {
+    type Error = crate::Error;
+
+    fn try_from(node: Node<S>) -> crate::Result<Self> {
         Self::from_node(node)
     }
 }
 
-impl Drop for MpvNodeOwned {
+impl Drop for NodeForMpv {
     fn drop(&mut self) {
         unsafe {
             match Format::from_u32(self.0.format) {
@@ -425,51 +374,47 @@ impl MpvNodeListOwned {
         Self(ptr)
     }
 
-    fn from_array<S: BuildHasher + Default>(node_array: Vec<Node<S>>) -> *mut mpv_node_list {
+    fn from_array<S: BuildHasher + Default>(node_array: Vec<Node<S>>) -> crate::Result<*mut mpv_node_list> {
         let len = node_array.len().min(i32::MAX as usize);
         let keys = ptr::null_mut();
         if len == 0 {
-            return Box::into_raw(Box::new(mpv_node_list {
+            return Ok(Box::into_raw(Box::new(mpv_node_list {
                 num: 0,
                 values: ptr::null_mut(),
                 keys,
-            }));
+            })));
         }
 
-        let values = Box::into_raw(
-            node_array
-                .into_iter()
-                .take(len)
-                .map(MpvNodeOwned::from_node)
-                .collect::<Vec<MpvNodeOwned>>()
-                .into_boxed_slice(),
-        )
-        .cast();
+        let values = node_array
+            .into_iter()
+            .take(len)
+            .map(NodeForMpv::from_node)
+            .collect::<crate::Result<Vec<_>>>()?;
+        let values = Box::into_raw(values.into_boxed_slice()).cast();
 
         let num = i32::try_from(len).unwrap_or(i32::MAX);
-        Box::into_raw(Box::new(mpv_node_list { num, keys, values }))
+        Ok(Box::into_raw(Box::new(mpv_node_list { num, keys, values })))
     }
 
-    fn from_map<S: BuildHasher + Default>(node_map: HashMap<String, Node<S>, S>) -> *mut mpv_node_list {
+    fn from_map<S: BuildHasher + Default>(node_map: HashMap<String, Node<S>, S>) -> crate::Result<*mut mpv_node_list> {
         let len = node_map.len().min(i32::MAX as usize);
         if len == 0 {
-            return Box::into_raw(Box::new(mpv_node_list {
+            return Ok(Box::into_raw(Box::new(mpv_node_list {
                 num: 0,
                 values: ptr::null_mut(),
                 keys: ptr::null_mut(),
-            }));
+            })));
         }
 
-        let (keys, values): (Vec<*mut c_char>, Vec<MpvNodeOwned>) = node_map
+        // Keys stay owned `CString`s until every entry is converted, so an error leaks nothing.
+        let entries = node_map
             .into_iter()
             .take(len)
-            .map(|(key, node)| {
-                (
-                    CString::new(key).expect("CString::new() failed").into_raw(),
-                    MpvNodeOwned::from_node(node),
-                )
-            })
-            .collect();
+            .map(|(key, node)| Ok((CString::new(key)?, NodeForMpv::from_node(node)?)))
+            .collect::<crate::Result<Vec<_>>>()?;
+
+        let (keys, values): (Vec<*mut c_char>, Vec<NodeForMpv>) =
+            entries.into_iter().map(|(key, node)| (key.into_raw(), node)).unzip();
 
         let (keys, values) = (
             Box::into_raw(keys.into_boxed_slice()).cast(),
@@ -477,7 +422,7 @@ impl MpvNodeListOwned {
         );
 
         let num = i32::try_from(len).unwrap_or(i32::MAX);
-        Box::into_raw(Box::new(mpv_node_list { num, keys, values }))
+        Ok(Box::into_raw(Box::new(mpv_node_list { num, keys, values })))
     }
 }
 
@@ -501,7 +446,7 @@ impl Drop for MpvNodeListOwned {
         }
 
         if !list.values.is_null() {
-            let values_ptr = ptr::slice_from_raw_parts_mut(list.values.cast::<MpvNodeOwned>(), len);
+            let values_ptr = ptr::slice_from_raw_parts_mut(list.values.cast::<NodeForMpv>(), len);
             drop(unsafe { Box::from_raw(values_ptr) });
         }
     }

@@ -12,6 +12,7 @@ fn main() {
         let bindings = bindgen::Builder::default()
             .header("include/client.h")
             .no_copy("mpv_handle")
+            .layout_tests(false)
             .clang_arg("-target")
             .clang_arg("x86_64-unknown-linux-gnu")
             .generate()

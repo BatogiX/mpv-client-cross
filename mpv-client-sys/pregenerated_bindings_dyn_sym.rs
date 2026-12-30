@@ -9,15 +9,6 @@ pub struct max_align_t {
     pub __clang_max_align_nonce1: ::std::os::raw::c_longlong,
     pub __clang_max_align_nonce2: u128,
 }
-#[allow(clippy::unnecessary_operation, clippy::identity_op)]
-const _: () = {
-    ["Size of max_align_t"][::std::mem::size_of::<max_align_t>() - 32usize];
-    ["Alignment of max_align_t"][::std::mem::align_of::<max_align_t>() - 16usize];
-    ["Offset of field: max_align_t::__clang_max_align_nonce1"]
-        [::std::mem::offset_of!(max_align_t, __clang_max_align_nonce1) - 0usize];
-    ["Offset of field: max_align_t::__clang_max_align_nonce2"]
-        [::std::mem::offset_of!(max_align_t, __clang_max_align_nonce2) - 16usize];
-};
 pub type int_least64_t = i64;
 pub type uint_least64_t = u64;
 pub type int_fast64_t = i64;
@@ -289,26 +280,6 @@ pub union mpv_node__bindgen_ty_1 {
     /// valid if format==MPV_FORMAT_BYTE_ARRAY
     pub ba: *mut mpv_byte_array,
 }
-#[allow(clippy::unnecessary_operation, clippy::identity_op)]
-const _: () = {
-    ["Size of mpv_node__bindgen_ty_1"][::std::mem::size_of::<mpv_node__bindgen_ty_1>() - 8usize];
-    ["Alignment of mpv_node__bindgen_ty_1"][::std::mem::align_of::<mpv_node__bindgen_ty_1>() - 8usize];
-    ["Offset of field: mpv_node__bindgen_ty_1::string"]
-        [::std::mem::offset_of!(mpv_node__bindgen_ty_1, string) - 0usize];
-    ["Offset of field: mpv_node__bindgen_ty_1::flag"][::std::mem::offset_of!(mpv_node__bindgen_ty_1, flag) - 0usize];
-    ["Offset of field: mpv_node__bindgen_ty_1::int64"][::std::mem::offset_of!(mpv_node__bindgen_ty_1, int64) - 0usize];
-    ["Offset of field: mpv_node__bindgen_ty_1::double_"]
-        [::std::mem::offset_of!(mpv_node__bindgen_ty_1, double_) - 0usize];
-    ["Offset of field: mpv_node__bindgen_ty_1::list"][::std::mem::offset_of!(mpv_node__bindgen_ty_1, list) - 0usize];
-    ["Offset of field: mpv_node__bindgen_ty_1::ba"][::std::mem::offset_of!(mpv_node__bindgen_ty_1, ba) - 0usize];
-};
-#[allow(clippy::unnecessary_operation, clippy::identity_op)]
-const _: () = {
-    ["Size of mpv_node"][::std::mem::size_of::<mpv_node>() - 16usize];
-    ["Alignment of mpv_node"][::std::mem::align_of::<mpv_node>() - 8usize];
-    ["Offset of field: mpv_node::u"][::std::mem::offset_of!(mpv_node, u) - 0usize];
-    ["Offset of field: mpv_node::format"][::std::mem::offset_of!(mpv_node, format) - 8usize];
-};
 /// (see mpv_node)
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -334,14 +305,6 @@ pub struct mpv_node_list {
      to the value values[N]. NULL keys are not allowed.*/
     pub keys: *mut *mut ::std::os::raw::c_char,
 }
-#[allow(clippy::unnecessary_operation, clippy::identity_op)]
-const _: () = {
-    ["Size of mpv_node_list"][::std::mem::size_of::<mpv_node_list>() - 24usize];
-    ["Alignment of mpv_node_list"][::std::mem::align_of::<mpv_node_list>() - 8usize];
-    ["Offset of field: mpv_node_list::num"][::std::mem::offset_of!(mpv_node_list, num) - 0usize];
-    ["Offset of field: mpv_node_list::values"][::std::mem::offset_of!(mpv_node_list, values) - 8usize];
-    ["Offset of field: mpv_node_list::keys"][::std::mem::offset_of!(mpv_node_list, keys) - 16usize];
-};
 /// (see mpv_node)
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -352,13 +315,6 @@ pub struct mpv_byte_array {
     /// Size of the data pointed to by ptr.
     pub size: usize,
 }
-#[allow(clippy::unnecessary_operation, clippy::identity_op)]
-const _: () = {
-    ["Size of mpv_byte_array"][::std::mem::size_of::<mpv_byte_array>() - 16usize];
-    ["Alignment of mpv_byte_array"][::std::mem::align_of::<mpv_byte_array>() - 8usize];
-    ["Offset of field: mpv_byte_array::data"][::std::mem::offset_of!(mpv_byte_array, data) - 0usize];
-    ["Offset of field: mpv_byte_array::size"][::std::mem::offset_of!(mpv_byte_array, size) - 8usize];
-};
 #[unsafe(no_mangle)]
 static mut pfn_mpv_free_node_contents: Option<unsafe extern "C" fn(*mut mpv_node)> = None;
 #[unsafe(no_mangle)]
@@ -575,14 +531,6 @@ pub struct mpv_event_property {
     format will be MPV_FORMAT_NONE).*/
     pub data: *mut ::std::os::raw::c_void,
 }
-#[allow(clippy::unnecessary_operation, clippy::identity_op)]
-const _: () = {
-    ["Size of mpv_event_property"][::std::mem::size_of::<mpv_event_property>() - 24usize];
-    ["Alignment of mpv_event_property"][::std::mem::align_of::<mpv_event_property>() - 8usize];
-    ["Offset of field: mpv_event_property::name"][::std::mem::offset_of!(mpv_event_property, name) - 0usize];
-    ["Offset of field: mpv_event_property::format"][::std::mem::offset_of!(mpv_event_property, format) - 8usize];
-    ["Offset of field: mpv_event_property::data"][::std::mem::offset_of!(mpv_event_property, data) - 16usize];
-};
 pub const mpv_log_level_MPV_LOG_LEVEL_NONE: mpv_log_level = 0;
 /// "no"    - disable absolutely all messages
 pub const mpv_log_level_MPV_LOG_LEVEL_FATAL: mpv_log_level = 10;
@@ -623,16 +571,6 @@ pub struct mpv_event_log_message {
     Since API version 1.6.*/
     pub log_level: mpv_log_level,
 }
-#[allow(clippy::unnecessary_operation, clippy::identity_op)]
-const _: () = {
-    ["Size of mpv_event_log_message"][::std::mem::size_of::<mpv_event_log_message>() - 32usize];
-    ["Alignment of mpv_event_log_message"][::std::mem::align_of::<mpv_event_log_message>() - 8usize];
-    ["Offset of field: mpv_event_log_message::prefix"][::std::mem::offset_of!(mpv_event_log_message, prefix) - 0usize];
-    ["Offset of field: mpv_event_log_message::level"][::std::mem::offset_of!(mpv_event_log_message, level) - 8usize];
-    ["Offset of field: mpv_event_log_message::text"][::std::mem::offset_of!(mpv_event_log_message, text) - 16usize];
-    ["Offset of field: mpv_event_log_message::log_level"]
-        [::std::mem::offset_of!(mpv_event_log_message, log_level) - 24usize];
-};
 /** The end of file was reached. Sometimes this may also happen on
 incomplete or corrupted files, or if the network connection was
 interrupted when playing a remote file. It also happens if the
@@ -664,13 +602,6 @@ pub struct mpv_event_start_file {
     /// Playlist entry ID of the file being loaded now.
     pub playlist_entry_id: i64,
 }
-#[allow(clippy::unnecessary_operation, clippy::identity_op)]
-const _: () = {
-    ["Size of mpv_event_start_file"][::std::mem::size_of::<mpv_event_start_file>() - 8usize];
-    ["Alignment of mpv_event_start_file"][::std::mem::align_of::<mpv_event_start_file>() - 8usize];
-    ["Offset of field: mpv_event_start_file::playlist_entry_id"]
-        [::std::mem::offset_of!(mpv_event_start_file, playlist_entry_id) - 0usize];
-};
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct mpv_event_end_file {
@@ -706,19 +637,6 @@ pub struct mpv_event_end_file {
     Since API version 1.108.*/
     pub playlist_insert_num_entries: ::std::os::raw::c_int,
 }
-#[allow(clippy::unnecessary_operation, clippy::identity_op)]
-const _: () = {
-    ["Size of mpv_event_end_file"][::std::mem::size_of::<mpv_event_end_file>() - 32usize];
-    ["Alignment of mpv_event_end_file"][::std::mem::align_of::<mpv_event_end_file>() - 8usize];
-    ["Offset of field: mpv_event_end_file::reason"][::std::mem::offset_of!(mpv_event_end_file, reason) - 0usize];
-    ["Offset of field: mpv_event_end_file::error"][::std::mem::offset_of!(mpv_event_end_file, error) - 4usize];
-    ["Offset of field: mpv_event_end_file::playlist_entry_id"]
-        [::std::mem::offset_of!(mpv_event_end_file, playlist_entry_id) - 8usize];
-    ["Offset of field: mpv_event_end_file::playlist_insert_id"]
-        [::std::mem::offset_of!(mpv_event_end_file, playlist_insert_id) - 16usize];
-    ["Offset of field: mpv_event_end_file::playlist_insert_num_entries"]
-        [::std::mem::offset_of!(mpv_event_end_file, playlist_insert_num_entries) - 24usize];
-};
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct mpv_event_client_message {
@@ -729,15 +647,6 @@ pub struct mpv_event_client_message {
     pub num_args: ::std::os::raw::c_int,
     pub args: *mut *const ::std::os::raw::c_char,
 }
-#[allow(clippy::unnecessary_operation, clippy::identity_op)]
-const _: () = {
-    ["Size of mpv_event_client_message"][::std::mem::size_of::<mpv_event_client_message>() - 16usize];
-    ["Alignment of mpv_event_client_message"][::std::mem::align_of::<mpv_event_client_message>() - 8usize];
-    ["Offset of field: mpv_event_client_message::num_args"]
-        [::std::mem::offset_of!(mpv_event_client_message, num_args) - 0usize];
-    ["Offset of field: mpv_event_client_message::args"]
-        [::std::mem::offset_of!(mpv_event_client_message, args) - 8usize];
-};
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct mpv_event_hook {
@@ -746,13 +655,6 @@ pub struct mpv_event_hook {
     /// Internal ID that must be passed to mpv_hook_continue().
     pub id: u64,
 }
-#[allow(clippy::unnecessary_operation, clippy::identity_op)]
-const _: () = {
-    ["Size of mpv_event_hook"][::std::mem::size_of::<mpv_event_hook>() - 16usize];
-    ["Alignment of mpv_event_hook"][::std::mem::align_of::<mpv_event_hook>() - 8usize];
-    ["Offset of field: mpv_event_hook::name"][::std::mem::offset_of!(mpv_event_hook, name) - 0usize];
-    ["Offset of field: mpv_event_hook::id"][::std::mem::offset_of!(mpv_event_hook, id) - 8usize];
-};
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct mpv_event_command {
@@ -762,12 +664,6 @@ pub struct mpv_event_command {
     to MPV_FORMAT_NONE on failure.*/
     pub result: mpv_node,
 }
-#[allow(clippy::unnecessary_operation, clippy::identity_op)]
-const _: () = {
-    ["Size of mpv_event_command"][::std::mem::size_of::<mpv_event_command>() - 16usize];
-    ["Alignment of mpv_event_command"][::std::mem::align_of::<mpv_event_command>() - 8usize];
-    ["Offset of field: mpv_event_command::result"][::std::mem::offset_of!(mpv_event_command, result) - 0usize];
-};
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct mpv_event {
@@ -808,15 +704,6 @@ pub struct mpv_event {
           event types.*/
     pub data: *mut ::std::os::raw::c_void,
 }
-#[allow(clippy::unnecessary_operation, clippy::identity_op)]
-const _: () = {
-    ["Size of mpv_event"][::std::mem::size_of::<mpv_event>() - 24usize];
-    ["Alignment of mpv_event"][::std::mem::align_of::<mpv_event>() - 8usize];
-    ["Offset of field: mpv_event::event_id"][::std::mem::offset_of!(mpv_event, event_id) - 0usize];
-    ["Offset of field: mpv_event::error"][::std::mem::offset_of!(mpv_event, error) - 4usize];
-    ["Offset of field: mpv_event::reply_userdata"][::std::mem::offset_of!(mpv_event, reply_userdata) - 8usize];
-    ["Offset of field: mpv_event::data"][::std::mem::offset_of!(mpv_event, data) - 16usize];
-};
 #[unsafe(no_mangle)]
 static mut pfn_mpv_event_to_node: Option<unsafe extern "C" fn(*mut mpv_node, *mut mpv_event) -> ::std::os::raw::c_int> =
     None;

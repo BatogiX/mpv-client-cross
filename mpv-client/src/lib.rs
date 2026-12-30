@@ -124,8 +124,8 @@ impl Handle {
     pub unsafe fn from_ptr<'a>(ptr: *const mpv_handle) -> (&'a Self, EventQueueToken) {
         assert!(!ptr.is_null(), "mpv_handle pointer must not be null");
         let handle = unsafe { &*(ptr::slice_from_raw_parts(ptr, 1) as *const Self) };
-        let id = handle.id();
-        (handle, EventQueueToken(id))
+        let token = EventQueueToken::new(ptr.cast_mut());
+        (handle, token)
     }
 
     /// Create a new client handle connected to the same player core as [`Handle`]. This
@@ -159,8 +159,7 @@ impl Handle {
         if handle.is_null() {
             Err(Error::MpvKnown(MpvError::Nomem))
         } else {
-            let id = unsafe { mpv_client_id(handle) };
-            Ok((Client(handle), EventQueueToken(id)))
+            Ok((Client(handle), EventQueueToken::new(handle)))
         }
     }
 
@@ -197,8 +196,7 @@ impl Handle {
         if handle.is_null() {
             Err(Error::MpvKnown(MpvError::Nomem))
         } else {
-            let id = unsafe { mpv_client_id(handle) };
-            Ok((Client(handle), EventQueueToken(id)))
+            Ok((Client(handle), EventQueueToken::new(handle)))
         }
     }
 
@@ -238,9 +236,8 @@ impl Handle {
     /// Panics if the provided [`EventQueueToken`] is mismatched and does not belong
     /// to this specific `Handle` instance.
     pub fn wait_event<'h>(&'h self, token: &'h mut EventQueueToken, timeout: f64) -> Event<'h> {
-        assert_eq!(
-            self.id(),
-            token.0,
+        assert!(
+            token.handle == self.as_ptr().addr() && token.id == self.id(),
             "mismatched EventQueueToken: this token does not belong to this MPV handle!"
         );
 
@@ -388,7 +385,8 @@ impl Handle {
     pub fn set_property<T: AsFormat>(&self, name: impl Into<Vec<u8>>, data: T) -> Result<()> {
         let name = CString::new(name.into())?;
         let handle = self.as_mut_ptr();
-        data.to_mpv(|data| unsafe { result!(mpv_set_property(handle, name.as_ptr(), T::FORMAT.as_u32(), data)) })
+        let format = T::FORMAT.for_write().as_u32();
+        data.to_mpv(|data| unsafe { result!(mpv_set_property(handle, name.as_ptr(), format, data)) })
     }
 
     /// Set a property asynchronously.
@@ -422,15 +420,8 @@ impl Handle {
         let c_name = CString::new(name.into())?;
         let c_name_ptr = c_name.as_ptr();
         let handle = self.as_mut_ptr();
-        data.to_mpv(|data| unsafe {
-            result!(mpv_set_property_async(
-                handle,
-                reply,
-                c_name_ptr,
-                T::FORMAT.as_u32(),
-                data
-            ))
-        })
+        let format = T::FORMAT.for_write().as_u32();
+        data.to_mpv(|data| unsafe { result!(mpv_set_property_async(handle, reply, c_name_ptr, format, data)) })
     }
 
     /// Read the value of the given property.
@@ -1049,8 +1040,21 @@ impl Handle {
     }
 }
 
+/// Client IDs are unique only within one core, so the handle address is checked too.
 #[derive(Debug)]
-pub struct EventQueueToken(i64);
+pub struct EventQueueToken {
+    handle: usize,
+    id: i64,
+}
+
+impl EventQueueToken {
+    fn new(handle: *mut mpv_handle) -> Self {
+        Self {
+            handle: handle.addr(),
+            id: unsafe { mpv_client_id(handle) },
+        }
+    }
+}
 
 /// A type representing an owned client context.
 pub struct Client(*mut mpv_handle);
@@ -1066,8 +1070,7 @@ impl Client {
         if handle.is_null() {
             Err(Error::MpvKnown(MpvError::Nomem))
         } else {
-            let id = unsafe { mpv_client_id(handle) };
-            Ok((UninitializedClient(handle), EventQueueToken(id)))
+            Ok((UninitializedClient(handle), EventQueueToken::new(handle)))
         }
     }
 }
@@ -1309,12 +1312,10 @@ impl Property<'_> {
 
     #[must_use]
     pub fn data<T: AsFormat>(&self) -> Option<T> {
-        unsafe {
-            if self.format() == T::FORMAT {
-                Some(T::from_ptr((*self.0).data))
-            } else {
-                None
-            }
+        if self.format() == T::FORMAT {
+            T::from_ptr(unsafe { (*self.0).data })
+        } else {
+            None
         }
     }
 }
@@ -1493,7 +1494,7 @@ impl<'h> ClientMessage<'h> {
 
     #[must_use]
     /// # Panics
-    /// Panics if `num_args` is negative, or if event args contain invalid UTF-8.
+    /// Panics if `num_args` is negative. Arguments that are not UTF-8 become empty strings.
     pub fn args(&self) -> Vec<&'h str> {
         unsafe {
             let num_args: usize = (*self.0).num_args.try_into().expect("negative num_args");
@@ -1505,11 +1506,7 @@ impl<'h> ClientMessage<'h> {
             };
 
             args.iter()
-                .map(|arg| {
-                    CStr::from_ptr(*arg)
-                        .to_str()
-                        .expect("mpv event args contain invalid UTF-8")
-                })
+                .map(|arg| CStr::from_ptr(*arg).to_str().unwrap_or_default())
                 .collect()
         }
     }
@@ -1572,7 +1569,7 @@ impl Command<'_> {
 
     #[must_use]
     pub fn result(&self) -> Node {
-        MpvNodeRef(&unsafe { *self.0 }.result).to_node()
+        unsafe { MpvNodeRef::new(&(*self.0).result) }.to_node()
     }
 }
 
@@ -1664,6 +1661,161 @@ impl From<&Event<'_>> for u32 {
             Event::PropertyChange(..) => mpv_event_id_MPV_EVENT_PROPERTY_CHANGE,
             Event::QueueOverflow => mpv_event_id_MPV_EVENT_QUEUE_OVERFLOW,
             Event::Hook(..) => mpv_event_id_MPV_EVENT_HOOK,
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    use std::{env, ffi::c_void, sync::Once};
+
+    macro_rules! load_symbols {
+        ($($name:ident,)*) => {
+            pub fn load_libmpv() {
+                static LOAD: Once = Once::new();
+                LOAD.call_once(|| {
+                    let path = env::var("LIBMPV").unwrap_or_else(|_| "libmpv-2.dll".into());
+                    let lib = unsafe { libloading::Library::new(&path) }
+                        .unwrap_or_else(|e| panic!("cannot load {path}: {e}"));
+                    $({
+                        unsafe extern "C" {
+                            #[link_name = concat!("pfn_", stringify!($name))]
+                            static mut PFN: *const c_void;
+                        }
+                        let symbol = unsafe { lib.get::<*const c_void>(stringify!($name).as_bytes()) }
+                            .unwrap_or_else(|e| panic!("{}: {e}", stringify!($name)));
+                        unsafe { (&raw mut PFN).write(*symbol) };
+                    })*
+                    // The pointers must stay valid until the test process exits.
+                    std::mem::forget(lib);
+                });
+            }
+        };
+    }
+
+    load_symbols! {
+        mpv_client_api_version,
+        mpv_error_string,
+        mpv_free,
+        mpv_client_name,
+        mpv_client_id,
+        mpv_create,
+        mpv_initialize,
+        mpv_destroy,
+        mpv_terminate_destroy,
+        mpv_create_client,
+        mpv_create_weak_client,
+        mpv_load_config_file,
+        mpv_get_time_ns,
+        mpv_get_time_us,
+        mpv_free_node_contents,
+        mpv_set_option,
+        mpv_set_option_string,
+        mpv_command,
+        mpv_command_node,
+        mpv_command_ret,
+        mpv_command_string,
+        mpv_command_async,
+        mpv_command_node_async,
+        mpv_abort_async_command,
+        mpv_set_property,
+        mpv_set_property_string,
+        mpv_del_property,
+        mpv_set_property_async,
+        mpv_get_property,
+        mpv_get_property_string,
+        mpv_get_property_osd_string,
+        mpv_get_property_async,
+        mpv_observe_property,
+        mpv_unobserve_property,
+        mpv_event_name,
+        mpv_event_to_node,
+        mpv_request_event,
+        mpv_request_log_messages,
+        mpv_wait_event,
+        mpv_wakeup,
+        mpv_set_wakeup_callback,
+        mpv_wait_async_requests,
+        mpv_hook_add,
+        mpv_hook_continue,
+        mpv_get_wakeup_pipe,
+    }
+
+    fn mpv() -> (Client, EventQueueToken) {
+        load_libmpv();
+        let (c, t) = Client::create().unwrap();
+        (c.initialize().unwrap(), t)
+    }
+
+    #[test]
+    fn wrong_type_is_an_error_not_ub() {
+        let (m, _) = mpv();
+        assert!(matches!(
+            m.get_property::<Vec<Node>>("volume"),
+            Err(Error::FormatMismatch(_))
+        ));
+        assert!(matches!(
+            m.get_property::<HashMap<String, Node>>("volume"),
+            Err(Error::FormatMismatch(_))
+        ));
+        assert!(matches!(
+            m.get_property::<Vec<u8>>("volume"),
+            Err(Error::FormatMismatch(_))
+        ));
+        assert!(m.get_property::<Vec<Node>>("playlist").is_ok());
+    }
+
+    #[test]
+    fn nul_is_an_error_not_a_panic() {
+        let (m, _) = mpv();
+        let bad = Node::array(vec![Node::string("ok"), Node::string("a\0b")]);
+        assert!(matches!(m.set_property("user-data/x", bad), Err(Error::Nul(_))));
+        let map = HashMap::from([("a\0".to_owned(), Node::int(1))]);
+        assert!(matches!(
+            m.set_property("user-data/x", Node::map(map)),
+            Err(Error::Nul(_))
+        ));
+    }
+
+    #[test]
+    fn osd_string_can_be_written() {
+        let (m, _) = mpv();
+        m.set_property("force-media-title", OsdString::from("t")).unwrap();
+        m.set_property_async(1, "force-media-title", OsdString::from("u"))
+            .unwrap();
+        m.wait_async_requests();
+    }
+
+    #[test]
+    #[should_panic(expected = "mismatched EventQueueToken")]
+    fn token_from_another_core_is_rejected() {
+        let (a, _ta) = mpv();
+        let (b, mut tb) = mpv();
+        assert_eq!(a.id(), b.id());
+        let _ = a.wait_event(&mut tb, 0.0);
+    }
+
+    #[test]
+    fn roundtrip_and_events() {
+        let (m, mut t) = mpv();
+        let map = HashMap::from([("k".to_owned(), Node::array(vec![Node::bool(true), Node::double(1.5)]))]);
+        m.set_property("user-data/x", Node::map(map)).unwrap();
+        assert!(
+            m.get_property::<Node>("user-data/x")
+                .unwrap()
+                .to_string()
+                .contains("1.5")
+        );
+        m.observe_property::<f64>(7, "volume").unwrap();
+        loop {
+            if let Event::PropertyChange(7, p) = m.wait_event(&mut t, 5.0) {
+                assert!(p.data::<f64>().is_some());
+                assert!(p.data::<i64>().is_none());
+                break;
+            }
         }
     }
 }

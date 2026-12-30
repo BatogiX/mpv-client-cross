@@ -1,6 +1,6 @@
 use crate::{
     Handle,
-    node::{MpvNodeCloned, MpvNodeOwned, MpvNodeRef, Node},
+    node::{MpvNodeRef, Node, NodeForMpv, NodeFromMpv},
 };
 use ::std::hash::BuildHasher;
 use mpv_client_sys::{
@@ -26,48 +26,15 @@ pub trait AsFormat<S: BuildHasher + Default = RandomState>: Sealed<S> {
     const FORMAT: Format;
 }
 
-impl AsFormat for () {
-    const FORMAT: Format = Format::None;
-}
-
-impl AsFormat for String {
-    const FORMAT: Format = Format::String;
-}
-
-impl AsFormat for OsdString {
-    const FORMAT: Format = Format::OsdString;
-}
-
-impl AsFormat for bool {
-    const FORMAT: Format = Format::Bool;
-}
-
-impl AsFormat for i64 {
-    const FORMAT: Format = Format::Int;
-}
-
-impl AsFormat for f64 {
-    const FORMAT: Format = Format::Double;
-}
-
-impl<S: BuildHasher + Default> AsFormat<S> for Node<S> {
-    const FORMAT: Format = Format::Node;
-}
-
-impl<S: BuildHasher + Default> AsFormat<S> for Vec<Node<S>> {
-    const FORMAT: Format = Format::Node;
-}
-
-impl<S: BuildHasher + Default> AsFormat<S> for HashMap<String, Node<S>, S> {
-    const FORMAT: Format = Format::Node;
-}
-
-impl AsFormat for Vec<u8> {
-    const FORMAT: Format = Format::Node;
+impl<S: BuildHasher + Default, T: Sealed<S>> AsFormat<S> for T {
+    const FORMAT: Format = T::INNER_FORMAT;
 }
 
 pub trait Sealed<S: BuildHasher + Default = RandomState>: Sized + Default {
-    fn from_ptr(ptr: *const c_void) -> Self;
+    const INNER_FORMAT: Format;
+
+    /// `None` if the value has a different type.
+    fn from_ptr(ptr: *const c_void) -> Option<Self>;
 
     /// # Errors
     /// If the FFI callback fails.
@@ -81,7 +48,11 @@ pub trait Sealed<S: BuildHasher + Default = RandomState>: Sized + Default {
 }
 
 impl Sealed for () {
-    fn from_ptr(_ptr: *const c_void) -> Self {}
+    const INNER_FORMAT: Format = Format::None;
+
+    fn from_ptr(_ptr: *const c_void) -> Option<Self> {
+        Some(())
+    }
 
     fn to_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(self, fun: F) -> crate::Result<()> {
         fun(ptr::null_mut())
@@ -97,15 +68,21 @@ impl Sealed for () {
 }
 
 impl Sealed for String {
-    fn from_ptr(ptr: *const c_void) -> Self {
+    const INNER_FORMAT: Format = Format::String;
+
+    fn from_ptr(ptr: *const c_void) -> Option<Self> {
+        if ptr.is_null() {
+            return None;
+        }
+
         let ptr = ptr.cast::<*const c_char>();
         let string_ptr = unsafe { *ptr };
 
         if string_ptr.is_null() {
-            return Self::default();
+            return Some(Self::default());
         }
 
-        unsafe { CStr::from_ptr(string_ptr) }.to_string_lossy().into_owned()
+        Some(unsafe { CStr::from_ptr(string_ptr) }.to_string_lossy().into_owned())
     }
 
     fn to_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(self, fun: F) -> crate::Result<()> {
@@ -138,8 +115,10 @@ impl Sealed for String {
 }
 
 impl Sealed for OsdString {
-    fn from_ptr(ptr: *const c_void) -> Self {
-        Self(String::from_ptr(ptr))
+    const INNER_FORMAT: Format = Format::OsdString;
+
+    fn from_ptr(ptr: *const c_void) -> Option<Self> {
+        String::from_ptr(ptr).map(Self)
     }
 
     fn to_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(self, fun: F) -> crate::Result<()> {
@@ -158,8 +137,10 @@ impl Sealed for OsdString {
 }
 
 impl Sealed for bool {
-    fn from_ptr(ptr: *const c_void) -> Self {
-        unsafe { *ptr.cast::<c_int>() != 0 }
+    const INNER_FORMAT: Format = Format::Bool;
+
+    fn from_ptr(ptr: *const c_void) -> Option<Self> {
+        (!ptr.is_null()).then(|| unsafe { *ptr.cast::<c_int>() != 0 })
     }
 
     fn to_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(self, fun: F) -> crate::Result<()> {
@@ -182,8 +163,10 @@ impl Sealed for bool {
 }
 
 impl Sealed for i64 {
-    fn from_ptr(ptr: *const c_void) -> Self {
-        unsafe { *ptr.cast() }
+    const INNER_FORMAT: Format = Format::Int;
+
+    fn from_ptr(ptr: *const c_void) -> Option<Self> {
+        (!ptr.is_null()).then(|| unsafe { *ptr.cast() })
     }
 
     fn to_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(self, fun: F) -> crate::Result<()> {
@@ -206,8 +189,10 @@ impl Sealed for i64 {
 }
 
 impl Sealed for f64 {
-    fn from_ptr(ptr: *const c_void) -> Self {
-        unsafe { *ptr.cast() }
+    const INNER_FORMAT: Format = Format::Double;
+
+    fn from_ptr(ptr: *const c_void) -> Option<Self> {
+        (!ptr.is_null()).then(|| unsafe { *ptr.cast() })
     }
 
     fn to_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(self, fun: F) -> crate::Result<()> {
@@ -230,23 +215,21 @@ impl Sealed for f64 {
 }
 
 impl<S: BuildHasher + Default> Sealed<S> for Node<S> {
-    fn from_ptr(ptr: *const c_void) -> Self {
-        let Some(mpv_node) = MpvNodeRef::from_ptr(ptr) else {
-            return Self::None;
-        };
+    const INNER_FORMAT: Format = Format::Node;
 
-        mpv_node.to_node()
+    fn from_ptr(ptr: *const c_void) -> Option<Self> {
+        Self::from_node(unsafe { MpvNodeRef::from_ptr(ptr) }?.to_node()).ok()
     }
 
     fn to_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(self, fun: F) -> crate::Result<()> {
-        let mut mpv_node = MpvNodeOwned::from_node(self);
+        let mut mpv_node = NodeForMpv::from_node(self)?;
         fun(mpv_node.as_mut_ptr().cast::<c_void>())
     }
 
     fn from_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(fun: F) -> crate::Result<Self> {
-        let mut mpv_node = MpvNodeCloned::default();
+        let mut mpv_node = NodeFromMpv::default();
         fun(mpv_node.as_mut_ptr().cast())?;
-        Ok(mpv_node.as_ref().to_node())
+        Self::from_node(mpv_node.as_ref().to_node())
     }
 
     fn from_node(node: Self) -> crate::Result<Self> {
@@ -255,23 +238,21 @@ impl<S: BuildHasher + Default> Sealed<S> for Node<S> {
 }
 
 impl<S: BuildHasher + Default> Sealed<S> for Vec<Node<S>> {
-    fn from_ptr(ptr: *const c_void) -> Self {
-        let Some(mpv_node) = MpvNodeRef::from_ptr(ptr) else {
-            return Self::default();
-        };
+    const INNER_FORMAT: Format = Format::Node;
 
-        mpv_node.to_node_array()
+    fn from_ptr(ptr: *const c_void) -> Option<Self> {
+        Self::from_node(unsafe { MpvNodeRef::from_ptr(ptr) }?.to_node()).ok()
     }
 
     fn to_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(self, fun: F) -> crate::Result<()> {
-        let mut mpv_node = MpvNodeOwned::from_node(Node::Array(self));
+        let mut mpv_node = NodeForMpv::from_node(Node::Array(self))?;
         fun(mpv_node.as_mut_ptr().cast::<c_void>())
     }
 
     fn from_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(fun: F) -> crate::Result<Self> {
-        let mut mpv_node = MpvNodeCloned::default();
+        let mut mpv_node = NodeFromMpv::default();
         fun(mpv_node.as_mut_ptr().cast())?;
-        Ok(mpv_node.as_ref().to_node_array())
+        Self::from_node(mpv_node.as_ref().to_node())
     }
 
     fn from_node(node: Node<S>) -> crate::Result<Self> {
@@ -284,23 +265,21 @@ impl<S: BuildHasher + Default> Sealed<S> for Vec<Node<S>> {
 }
 
 impl<S: BuildHasher + Default> Sealed<S> for HashMap<String, Node<S>, S> {
-    fn from_ptr(ptr: *const c_void) -> Self {
-        let Some(mpv_node) = MpvNodeRef::from_ptr(ptr) else {
-            return Self::default();
-        };
+    const INNER_FORMAT: Format = Format::Node;
 
-        mpv_node.to_node_map()
+    fn from_ptr(ptr: *const c_void) -> Option<Self> {
+        Self::from_node(unsafe { MpvNodeRef::from_ptr(ptr) }?.to_node()).ok()
     }
 
     fn to_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(self, fun: F) -> crate::Result<()> {
-        let mut mpv_node = MpvNodeOwned::from_node(Node::<S>::Map(self));
+        let mut mpv_node = NodeForMpv::from_node(Node::<S>::Map(self))?;
         fun(mpv_node.as_mut_ptr().cast::<c_void>())
     }
 
     fn from_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(fun: F) -> crate::Result<Self> {
-        let mut mpv_node = MpvNodeCloned::default();
+        let mut mpv_node = NodeFromMpv::default();
         fun(mpv_node.as_mut_ptr().cast())?;
-        Ok(mpv_node.as_ref().to_node_map())
+        Self::from_node(mpv_node.as_ref().to_node())
     }
 
     fn from_node(node: Node<S>) -> crate::Result<Self> {
@@ -313,23 +292,21 @@ impl<S: BuildHasher + Default> Sealed<S> for HashMap<String, Node<S>, S> {
 }
 
 impl Sealed for Vec<u8> {
-    fn from_ptr(ptr: *const c_void) -> Self {
-        let Some(mpv_node) = MpvNodeRef::from_ptr(ptr) else {
-            return Self::default();
-        };
+    const INNER_FORMAT: Format = Format::Node;
 
-        mpv_node.to_node_byte_array()
+    fn from_ptr(ptr: *const c_void) -> Option<Self> {
+        Self::from_node(unsafe { MpvNodeRef::from_ptr(ptr) }?.to_node()).ok()
     }
 
     fn to_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(self, fun: F) -> crate::Result<()> {
-        let mut mpv_node = MpvNodeOwned::from_node(Node::<RandomState>::Bytes(self));
+        let mut mpv_node = NodeForMpv::from_node(Node::<RandomState>::Bytes(self))?;
         fun(mpv_node.as_mut_ptr().cast::<c_void>())
     }
 
     fn from_mpv<F: Fn(*mut c_void) -> crate::Result<()>>(fun: F) -> crate::Result<Self> {
-        let mut mpv_node = MpvNodeCloned::default();
+        let mut mpv_node = NodeFromMpv::default();
         fun(mpv_node.as_mut_ptr().cast())?;
-        Ok(mpv_node.as_ref().to_node_byte_array())
+        Self::from_node(mpv_node.as_ref().to_node())
     }
 
     fn from_node(node: Node) -> crate::Result<Self> {
@@ -365,6 +342,14 @@ pub enum Format {
 }
 
 impl Format {
+    /// libmpv accepts `OSD_STRING` for reads only; writes must use `STRING`.
+    pub(crate) const fn for_write(self) -> Self {
+        match self {
+            Self::OsdString => Self::String,
+            other => other,
+        }
+    }
+
     #[must_use]
     pub const fn as_u32(self) -> u32 {
         match self {

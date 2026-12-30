@@ -59,7 +59,7 @@ checksum = "157a8ba7b480713b56f4c09fd13fc3e0a22a5dfab8097ba61cbc5feef950788a"
 dependencies = [
  "glob",
  "libc",
- "libloading",
+ "libloading 0.8.9",
 ]
 
 [[package]]
@@ -85,6 +85,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "libloading"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1832accd5a4ca2795ace4d05d15c4039be15b62d3b950eff99746a990e3cc10"
+dependencies = [
+ "cfg-if",
+ "windows-link",
+]
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -104,8 +114,9 @@ checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
 name = "mpv-client-cross"
-version = "4.0.5"
+version = "4.0.6"
 dependencies = [
+ "libloading 0.9.1",
  "log",
  "mpv-client-cross-macros",
  "mpv-client-cross-sys",
@@ -115,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "mpv-client-cross-macros"
-version = "4.0.5"
+version = "4.0.6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -124,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "mpv-client-cross-sys"
-version = "4.0.5"
+version = "4.0.6"
 dependencies = [
  "bindgen",
  "prettyplease",
@@ -243,9 +254,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "syn"
-version = "3.0.12"
+version = "3.0.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b72eeaa69e2cd64084ba427a92c2838858189ee7942021345e2e5cedf20f3ae5"
+checksum = "eb102dd243519ded5f695c9d8e4dcf10756668fc35e65f6ed224d41b6f616c01"
 dependencies = [
  "proc-macro2",
  "quote",

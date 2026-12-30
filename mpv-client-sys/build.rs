@@ -13,16 +13,21 @@ fn main() {
             .header("include/client.h")
             .no_copy("mpv_handle")
             .layout_tests(false)
-            .clang_arg("-target")
-            .clang_arg("x86_64-unknown-linux-gnu")
+            .clang_arg("-ffreestanding")
+            .allowlist_function("mpv_.*")
+            .allowlist_type("mpv_.*")
+            .allowlist_var("MPV_.*")
             .generate()
             .expect("Unable to generate bindings");
 
         let out_file = out_path.join("bindings.rs");
         bindings.write_to_file(&out_file).expect("Couldn't write bindings!");
+        unify_enum_types(&out_file);
 
         if DYN_SYM_TARGETS.contains(&target_os.as_str()) {
             rewrite_dynamic_sym_bindings(&out_file);
+        } else {
+            format_bindings(&out_file);
         }
     }
 
@@ -41,6 +46,22 @@ fn main() {
 }
 
 #[cfg(feature = "bindgen")]
+fn format_bindings(path: &std::path::Path) {
+    use std::fs;
+
+    let src = fs::read_to_string(path).expect("read bindings");
+    let ast = syn::parse_file(&src).expect("parse bindings");
+    let header = src
+        .lines()
+        .next()
+        .filter(|line| line.starts_with("/*"))
+        .map_or_default(|line| format!("{line}\n\n"));
+
+    let formatted = prettyplease::unparse(&ast);
+    fs::write(path, format!("{header}{formatted}")).expect("write bindings");
+}
+
+#[cfg(feature = "bindgen")]
 fn rewrite_dynamic_sym_bindings(path: &std::path::Path) {
     use std::fs;
 
@@ -50,6 +71,11 @@ fn rewrite_dynamic_sym_bindings(path: &std::path::Path) {
 
     let src = fs::read_to_string(path).expect("read bindings");
     let ast = syn::parse_file(&src).expect("parse bindings");
+    let header = src
+        .lines()
+        .next()
+        .filter(|line| line.starts_with("/*"))
+        .map_or_default(|line| format!("{line}\n\n"));
 
     let mut out_items: Vec<TokenStream> = Vec::new();
     let mut wrappers: Vec<TokenStream> = Vec::new();
@@ -137,5 +163,19 @@ fn rewrite_dynamic_sym_bindings(path: &std::path::Path) {
 
     let combined: TokenStream = out_items.into_iter().collect();
     let formatted = prettyplease::unparse(&syn::parse2::<syn::File>(combined).expect("reparse output"));
-    fs::write(path, formatted).expect("write bindings");
+    fs::write(path, format!("{header}{formatted}")).expect("write bindings");
+}
+
+#[cfg(feature = "bindgen")]
+fn unify_enum_types(path: &std::path::Path) {
+    let mut src = std::fs::read_to_string(path).expect("read bindings");
+
+    for name in ["mpv_format", "mpv_event_id", "mpv_log_level", "mpv_end_file_reason"] {
+        let signed = format!("pub type {name} = ::std::os::raw::c_int;");
+        let unsigned = format!("pub type {name} = ::std::os::raw::c_uint;");
+        src = src.replace(&signed, &unsigned);
+        assert!(src.contains(&unsigned), "type alias for {name} not found");
+    }
+
+    std::fs::write(path, src).expect("write bindings");
 }

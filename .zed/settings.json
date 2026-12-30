@@ -12,6 +12,8 @@
         },
         "cargo": {
           "features": [],
+          // "features": ["bindgen"],
+          // "target": "x86_64-unknown-linux-gnu"
         },
       },
     },

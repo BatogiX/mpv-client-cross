@@ -625,6 +625,7 @@ impl Handle {
 
     /// Return the `MPV_CLIENT_API_VERSION` the mpv source has been compiled with.
     #[must_use]
+    #[allow(clippy::useless_conversion)] // `c_ulong` is u64 on 64-bit Unix, but u32 on Windows and 32-bit targets.
     pub fn api_version() -> u64 {
         unsafe { u64::from(mpv_client_api_version()) }
     }
@@ -690,12 +691,14 @@ impl Handle {
 
         let filename_c = {
             #[cfg(unix)]
-            let bytes = filename.as_os_str().as_encoded_bytes();
+            {
+                CString::new(filename.as_os_str().as_encoded_bytes())?
+            }
 
             #[cfg(not(unix))]
-            let bytes = filename.to_string_lossy();
-
-            CString::new(bytes.as_ref())?
+            {
+                CString::new(filename.to_string_lossy().as_bytes())?
+            }
         };
 
         unsafe { result!(mpv_load_config_file(handle, filename_c.as_ptr())) }

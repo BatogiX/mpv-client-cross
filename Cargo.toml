@@ -1,6 +1,7 @@
 [workspace]
 members = ["mpv-client-sys", "mpv-client", "mpv-client-macros"]
 resolver = "3"
+rust-version = "1.98"
 
 [workspace.package]
 readme = "README.md"
@@ -8,7 +9,7 @@ authors = ["Kevin Gavrois <kevin@gavrois.fr>", "BatogiX"]
 edition = "2024"
 repository = "https://github.com/BatogiX/mpv-client-cross"
 license = "GPL-3.0"
-version = "4.0.6"
+version = "4.0.7"
 
 [workspace.dependencies]
 mpv-client-sys = { package = "mpv-client-cross-sys", version = "4", path = "mpv-client-sys" }

@@ -66,7 +66,11 @@ impl<'de> de::Deserializer<'de> for CoercingString {
     where
         V: de::Visitor<'de>,
     {
-        visitor.visit_some(self)
+        if self.0.is_empty() {
+            visitor.visit_none()
+        } else {
+            visitor.visit_some(self)
+        }
     }
 
     serde::forward_to_deserialize_any! {

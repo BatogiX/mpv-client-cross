@@ -32,7 +32,7 @@ use mpv_client_sys::{
     mpv_wakeup,
 };
 pub use node::Node;
-use serde::de::{self, DeserializeOwned};
+use serde::de::{self, DeserializeOwned, value::MapDeserializer};
 use std::{
     collections::HashMap,
     convert::Into,
@@ -900,8 +900,14 @@ impl Handle {
     where
         T: DeserializeOwned + Default,
     {
+        fn try_parse<T: DeserializeOwned>(map: &HashMap<String, String>) -> std::result::Result<T, de::value::Error> {
+            T::deserialize(MapDeserializer::new(
+                map.iter().map(|(k, v)| (k.clone(), CoercingString(v.clone()))),
+            ))
+        }
+
         let plugin_name = self.name();
-        let mut raw_map = HashMap::new();
+        let mut pairs = Vec::new();
 
         let config_dir: String = self
             .command_ret(["expand-path", "~~/"])
@@ -921,7 +927,7 @@ impl Handle {
                 }
 
                 if let Some((key, value)) = line.split_once('=') {
-                    raw_map.insert(key.trim().to_owned(), value.to_owned());
+                    pairs.push((key.trim().to_owned(), value.trim().to_owned()));
                 }
             }
         }
@@ -931,21 +937,25 @@ impl Handle {
             .expect("'script-opts' property unavailable");
 
         let prefix = format!("{plugin_name}-");
-        for (full_key, node_value) in script_opts {
-            if full_key.starts_with(&prefix) {
-                let clean_key = &full_key[prefix.len()..];
-
-                if let Node::String(value) = node_value {
-                    raw_map.insert(clean_key.to_owned(), value);
-                }
+        for (full_key, node) in script_opts {
+            if let (Some(key), Node::String(value)) = (full_key.strip_prefix(&prefix), node) {
+                pairs.push((key.to_owned(), value));
             }
         }
 
-        let deserializer_map: HashMap<String, CoercingString> =
-            raw_map.into_iter().map(|(k, v)| (k, CoercingString(v))).collect();
+        let mut accepted = HashMap::new();
+        for (key, value) in pairs {
+            let previous = accepted.insert(key.clone(), value);
+            if let Err(e) = try_parse::<T>(&accepted) {
+                log::error!("bad value for '{key}': {e}");
+                match previous {
+                    Some(old) => accepted.insert(key, old),
+                    None => accepted.remove(&key),
+                };
+            }
+        }
 
-        let map_deserializer = de::value::MapDeserializer::new(deserializer_map.into_iter());
-        T::deserialize(map_deserializer).unwrap_or_default()
+        try_parse(&accepted).unwrap_or_default()
     }
 
     /// # Errors

@@ -511,6 +511,10 @@ impl Handle {
     ///
     /// # Notes
     ///
+    /// libmpv does not allow observing [`OsdString`]: the call fails with
+    /// [`MpvError::PropertyFormat`]. Observe [`String`] instead, or use `()`
+    /// and read the OSD string with [`Self::get_property`] on each change.
+    ///
     /// Only the specific [`Handle`] that registers this observation will receive the
     /// resulting change events or be permitted to unobserve them.
     pub fn observe_property<T: AsFormat>(&self, reply: u64, name: impl Into<Vec<u8>>) -> Result<()> {
@@ -532,7 +536,8 @@ impl Handle {
     ///
     /// # Errors
     ///
-    /// Returns an mpv error code, or 0 on success.
+    /// Returns an mpv error on failure. On success returns the number of removed
+    /// observations.
     pub fn unobserve_property(&self, registered_reply: u64) -> Result<i32> {
         unsafe { result_with_code!(mpv_unobserve_property(self.as_mut_ptr(), registered_reply)) }
     }
@@ -1121,6 +1126,27 @@ impl Drop for UninitializedClient {
 }
 
 impl UninitializedClient {
+    const fn handle(&self) -> &Handle {
+        // SAFETY: `self.0` is non-null and lives as long as `self`.
+        unsafe { &*(ptr::slice_from_raw_parts(self.0, 1) as *const Handle) }
+    }
+
+    /// Set an option before initialization, see [`Handle::set_property`].
+    ///
+    /// # Errors
+    /// Returns an mpv error if the option cannot be set.
+    pub fn set_property<T: AsFormat>(&mut self, name: impl Into<Vec<u8>>, data: T) -> Result<()> {
+        self.handle().set_property(name, data)
+    }
+
+    /// Load a config file before initialization, see [`Handle::load_config_file`].
+    ///
+    /// # Errors
+    /// Returns an mpv error if the file cannot be loaded.
+    pub fn load_config_file(&mut self, filename: impl AsRef<Path>) -> Result<()> {
+        self.handle().load_config_file(filename)
+    }
+
     /// Initialize the mpv core. Consumes the uninitialized client and returns
     /// a ready-to-use [`Client`].
     ///
@@ -1222,7 +1248,9 @@ impl Event<'_> {
             mpv_event_id_MPV_EVENT_LOG_MESSAGE => Self::LogMessage(LogMessage::from_ptr(event.data)),
             mpv_event_id_MPV_EVENT_GET_PROPERTY_REPLY => {
                 let err = result!(event.error);
-                let prop = if event.data.is_null() {
+                // On failure mpv still sends a property with the requested format,
+                // but its value is zero-filled, so it must not be exposed.
+                let prop = if err.is_err() || event.data.is_null() {
                     None
                 } else {
                     Some(Property::from_ptr(event.data))
@@ -1830,5 +1858,27 @@ mod tests {
                 break;
             }
         }
+    }
+
+    #[test]
+    fn failed_async_get_has_no_value() {
+        let (m, mut t) = mpv();
+        m.get_property_async::<i64>(3, "duration").unwrap();
+        loop {
+            if let Event::GetPropertyReply(result, 3, property) = m.wait_event(&mut t, 5.0) {
+                assert!(result.is_err());
+                assert!(property.is_none());
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn options_can_be_set_before_initialize() {
+        load_libmpv();
+        let (mut c, _) = Client::create().unwrap();
+        c.set_property("volume", 42.0).unwrap();
+        let m = c.initialize().unwrap();
+        assert_eq!(m.get_property::<f64>("volume").unwrap().to_bits(), 42.0_f64.to_bits());
     }
 }
